@@ -1,4 +1,6 @@
 const User = require("../../models/Users.model");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 const { generateOtp, hashOtp } = require("../../utils/otp");
 const sendEmail = require("../../utils/sendEmail");
 
@@ -15,7 +17,8 @@ exports.register = async (req, res) => {
       img_url,
       room_partner,
       location,
-      is_visible_phone_no,collage_name
+      is_visible_phone_no,
+      collage_name
     } = req.body;
 
     // 1️⃣ Validation
@@ -45,11 +48,14 @@ exports.register = async (req, res) => {
     // const otp = generateOtp();
     // const hashedOtp = hashOtp(otp);
 
-    // 3️⃣ Create new user
+    // 3️⃣ Hash password
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
 
+    // 4️⃣ Create new user
     const user = await User.create({
       email,
-      password,
+      password: hashedPassword,
       phone_no,
       user_name,
       room_no,
@@ -118,6 +124,55 @@ exports.verifyEmailOtp = async (req, res) => {
 
 
 
+exports.getUsers = async (req, res) => {
+  try {
+    const { verify } = req.query;
+    const filter = {};
+    if (verify !== undefined) {
+      filter.verify = verify === "true";
+    }
+    const users = await User.find(filter).select("-password");
+    res.status(200).json({ success: true, users });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.updateVerify = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { verify } = req.body;
+
+    if (typeof verify !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "verify field must be a boolean (true/false)",
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      userId,
+      { verify },
+      { new: true }
+    ).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `User ${verify ? "verified" : "unverified"} successfully`,
+      user,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -140,18 +195,27 @@ exports.login = async (req, res) => {
       });
     }
 
-    // 3️⃣ Check password (plain text version)
-    if (user.password !== password) {
+    // 3️⃣ Check password with bcrypt
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
       return res.status(401).json({
         success: false,
         message: "Invalid password",
       });
     }
 
-    // 4️⃣ Login success
+    // 4️⃣ Generate JWT token
+    const token = jwt.sign(
+      { id: user._id, email: user.email },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    // 5️⃣ Login success
     res.status(200).json({
       success: true,
       message: "Login successful",
+      token,
       user: {
         id: user._id,
         email: user.email,

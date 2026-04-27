@@ -64,10 +64,11 @@ const userSchema = new mongoose.Schema({
     type: String,
     required: false,
     default: false,
-
-  }
-
-
+  },
+  verify: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 module.exports = mongoose.model("User", userSchema);
